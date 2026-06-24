@@ -1,16 +1,25 @@
-OUT = GkMa.exe
-BUILD_PATH = ""
-SRC = "../gk_ma/GkMa"
+.RECIPEPREFIX := >
 
-.PHONY:
+OUT := GkMa.exe
+BUILD_PATH ?= .
+SRC := ../gk_ma/GkMa
+TARGET := $(BUILD_PATH)/$(OUT)
 
-build: $(OUT)
+.PHONY: build clean run
 
-$(OUT): $(OBJ)
-	@mcs -unsafe -out:$(BUILD_PATH)/$(OUT) -pkg:dotnet -platform:anycpu -recurse:$(SRC)/*.cs
+build: $(TARGET)
+
+$(TARGET):
+> @mkdir -p "$(BUILD_PATH)"
+> @mcs \
+    -unsafe \
+    -pkg:dotnet \
+    -platform:anycpu \
+    -recurse:$(SRC)/*.cs \
+    -out:"$(TARGET)"
 
 clean:
-	@rm -f $(OUT)
+> @rm -f "$(TARGET)"
 
-run: $(OUT)
-	@mono $(OUT)
+run: $(TARGET)
+> @mono "$(TARGET)"

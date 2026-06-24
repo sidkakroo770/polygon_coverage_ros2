@@ -43,16 +43,13 @@ void computeOffsetPolygon(const PolygonWithHoles& pwh, FT max_offset,
   // const PolygonWithHoles sorted_pwh = pwh;
   sortVertices(&sorted_pwh);
 
-  CGAL::create_interior_skeleton_and_offset_polygons_with_holes_2(
-          max_offset, sorted_pwh);
-
   // TODO(rikba): Check weak simplicity.
 
   // Try maximum offsetting.
   rclcpp::Logger logger = rclcpp::get_logger("computeOffsetPolygon"); 
   std::vector<boost::shared_ptr<PolygonWithHoles>> result =
       CGAL::create_interior_skeleton_and_offset_polygons_with_holes_2(
-          max_offset, sorted_pwh);
+          max_offset, sorted_pwh, K());
   if (checkValidOffset(sorted_pwh, result)) {
     *offset_polygon = *result.front();
     return;
@@ -73,7 +70,7 @@ void computeOffsetPolygon(const PolygonWithHoles& pwh, FT max_offset,
     const FT mid = (min + max) / 2.0;
     std::vector<boost::shared_ptr<PolygonWithHoles>> temp_result =
         CGAL::create_interior_skeleton_and_offset_polygons_with_holes_2(
-            mid, sorted_pwh);
+            mid, sorted_pwh, K());
     if (checkValidOffset(sorted_pwh, temp_result)) {
       min = mid;
       result = temp_result;

@@ -128,7 +128,8 @@ namespace polygon_coverage_planning {
     //   , msg->polygon.holes[1].points[i].z);
     // }
 
-  }
+      return true;
+}
 
   bool pointMsgFromNode(
       std::shared_ptr<rclcpp::Node> &node, const std::string& paramName,

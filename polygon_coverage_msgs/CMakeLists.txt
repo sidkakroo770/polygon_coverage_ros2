@@ -15,27 +15,39 @@ find_package(trajectory_msgs REQUIRED)
 find_package(builtin_interfaces REQUIRED)
 find_package(polygon_coverage_geometry REQUIRED)
 
-rosidl_generate_interfaces(${PROJECT_NAME}_files
+rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/PolygonWithHoles.msg"
   "msg/PolygonWithHolesStamped.msg"
   "srv/PlannerService.srv"
   "srv/PolygonService.srv"
+  "srv/PlanCoverage.srv"
   DEPENDENCIES geometry_msgs std_msgs trajectory_msgs
 )
 
 #############
 # LIBRARIES #
 #############
-add_library(${PROJECT_NAME}
+add_library(${PROJECT_NAME}_helpers SHARED
   src/msg_from_xml_rpc.cc
   src/conversion.cc
 )
-target_link_libraries(${PROJECT_NAME}
+target_link_libraries(${PROJECT_NAME}_helpers
   ${rclcpp_LIBRARIES}
   ${std_msgs_LIBRARIES}
+  ${polygon_coverage_geometry_LIBRARIES}
+  mpfr
+  gmp
 )
 
-target_include_directories(${PROJECT_NAME}
+rosidl_get_typesupport_target(cpp_typesupport_target
+  ${PROJECT_NAME} "rosidl_typesupport_cpp"
+)
+
+target_link_libraries(${PROJECT_NAME}_helpers
+  "${cpp_typesupport_target}"
+)
+
+target_include_directories(${PROJECT_NAME}_helpers
   PUBLIC
     include
     ${rclcpp_INCLUDE_DIRS}
@@ -53,7 +65,7 @@ target_include_directories(${PROJECT_NAME}
 # EXPORT #
 ##########
 #安装库文件
-install(TARGETS ${PROJECT_NAME}
+install(TARGETS ${PROJECT_NAME}_helpers
         ARCHIVE DESTINATION lib
         LIBRARY DESTINATION lib
         RUNTIME DESTINATION bin
@@ -64,8 +76,9 @@ install(DIRECTORY include/${PROJECT_NAME}/
         FILES_MATCHING PATTERN "*.h"
         )
 #导出include
-ament_export_libraries(${PROJECT_NAME})
+ament_export_libraries(${PROJECT_NAME}_helpers)
 ament_export_include_directories(include)
+ament_export_dependencies(rosidl_default_runtime)
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)

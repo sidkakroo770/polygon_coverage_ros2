@@ -20,6 +20,7 @@
 #include "polygon_coverage_ros2/polygon_planner_base.h"
 #include "polygon_coverage_ros2/ros_interface.h"
 
+#include <chrono>
 #include <functional>
 
 #include <polygon_coverage_msgs/msg_from_xml_rpc.h>
@@ -65,6 +66,16 @@ PolygonPlannerBase::PolygonPlannerBase(std::shared_ptr<rclcpp::Node> &nh)
 
   // Publish RVIZ.
   publishVisualization();
+
+  // Republish visualization periodically so RViz and other late subscribers
+  // receive the current marker state regardless of startup order.
+  marker_timer_ = nh_->create_wall_timer(
+      std::chrono::seconds(1),
+      [this]() {
+        if (!markers_.markers.empty()) {
+          marker_pub_->publish(markers_);
+        }
+      });
 }
 // void PolygonPlannerBase::test1(){
 //   RCLCPP_INFO(rclcpp::get_logger("coverage_planner111"), "2222333333.");
@@ -72,7 +83,8 @@ PolygonPlannerBase::PolygonPlannerBase(std::shared_ptr<rclcpp::Node> &nh)
 void PolygonPlannerBase::advertiseTopics() {
   // Advertising the visualization and planning messages
   marker_pub_ = nh_->create_publisher<visualization_msgs::msg::MarkerArray>(
-      "path_markers", 1);
+      "path_markers",
+      rclcpp::QoS(1).reliable().transient_local());
   // waypoint_list_pub_ = nh_->create_publisher<geometry_msgs::msg::PoseArray>(
   //     "waypoint_list", 1);
   // // Services for generating the plan.
@@ -419,7 +431,7 @@ bool PolygonPlannerBase::publishVisualization() {
 //   RCLCPP_WARN_STREAM(logger,"polygon set success.");
 
   createPolygonMarkers(polygon_.value(), altitude_.value(), global_frame_id_,
-                       "polygon", Color::Black(), Color::Black(),
+                       "polygon", Color::Blue(), Color::Red(),
                        kPolygonLineSize, kPolygonLineSize, &polygon);
   markers_.markers.insert(markers_.markers.end(), polygon.markers.begin(),
                           polygon.markers.end());
@@ -460,14 +472,7 @@ bool PolygonPlannerBase::publishVisualization() {
   // Publishing 
   // marker_pub_->publish(marker_array);
   // marker_pub_->publish(markers_);
-  while(rclcpp::ok()){
-    // marker_pub_->publish(marker_array);
-    // if (!markers_->markers.empty()) {
-    //    marker_pub_->publish(markers_);
-    //    break;
-    // }
-    marker_pub_->publish(markers_);
-  }
+  marker_pub_->publish(markers_);
 
   // Success
   return true;

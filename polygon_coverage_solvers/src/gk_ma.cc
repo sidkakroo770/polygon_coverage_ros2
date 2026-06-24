@@ -21,11 +21,13 @@
 
 #include <mono/jit/jit.h>
 #include <mono/metadata/assembly.h>
+#include <mono/metadata/class.h>
 
 /*#include <ros/assert.h>
 #include <ros/console.h>*/
 #include <rclcpp/rclcpp.hpp>
 #include <cassert>
+#include <stdexcept>
 #include <vector>
 #include <set>
 //#include <ros/package.h>
@@ -36,12 +38,10 @@ namespace gk_ma {
 
 const std::string kFile = "GkMa.exe";
 const std::string kPackageName = "polygon_coverage_solvers";
-//const std::string kPackagePath = ros::package::getPath(kPackageName);
-const std::string kPackagePath = ament_index_cpp::get_package_share_directory(kPackageName);
-const std::string kCatkinPath =
-    kPackagePath.substr(0, kPackagePath.find("/src/"));
-const std::string kLibraryPath = kCatkinPath + "/devel/lib";
-const std::string kExecutablePath = kLibraryPath + "/" + kFile;
+const std::string kPackagePath =
+    ament_index_cpp::get_package_share_directory(kPackageName);
+const std::string kRuntimePath = kPackagePath + "/gk_ma";
+const std::string kExecutablePath = kRuntimePath + "/" + kFile;
 
 bool Task::mIsSquare() const {
   for (size_t i = 0; i < m.size(); ++i) {
@@ -68,30 +68,37 @@ bool Task::mIsSymmetric() const {
 
 GkMa::GkMa() {
   domain_ = mono_jit_init(kFile.c_str());
-  //ROS_ASSERT(domain_);
-  assert(domain_);
+  if (!domain_) {
+    throw std::runtime_error("Failed to initialize the Mono JIT runtime.");
+  }
+
   MonoAssembly* assembly =
       mono_domain_assembly_open(domain_, kExecutablePath.c_str());
-  //ROS_ASSERT(assembly);
-  assert(assembly);
 
-  // Load OurSolver class.
-  /*MonoImage* image = mono_assembly_get_image(assembly);
-  solver_class_ = mono_class_from_name(image, "GkMa", "OurSolver");
-  ROS_ASSERT_MSG(solver_class_, "Cannot find OurSolver in assembly %s",
-                 mono_image_get_filename(image));*/
-  
+  if (!assembly) {
+    const std::string message =
+        "Failed to open GkMa assembly: " + kExecutablePath;
+    mono_jit_cleanup(domain_);
+    domain_ = nullptr;
+    throw std::runtime_error(message);
+  }
+
   MonoImage* image = mono_assembly_get_image(assembly);
+  if (!image) {
+    throw std::runtime_error(
+        "Failed to obtain the Mono image from: " + kExecutablePath);
+  }
+
   solver_class_ = mono_class_from_name(image, "GkMa", "OurSolver");
-  // 使用标准的C++ assert 宏来进行断言检查
-  assert(solver_class_);
-  // 如果要输出错误消息，可以使用 C++ 的 std::cerr
   if (!solver_class_) {
-    std::cerr << "Cannot find OurSolver in assembly " 
-    << mono_image_get_filename(image) << std::endl;
-   }
-   
-   solver_ = mono_object_new(domain_, solver_class_);  // Allocate memory.
+    throw std::runtime_error(
+        "Cannot find GkMa.OurSolver in assembly: " + kExecutablePath);
+  }
+
+  solver_ = mono_object_new(domain_, solver_class_);
+  if (!solver_) {
+    throw std::runtime_error("Failed to allocate the GkMa solver object.");
+  }
 }
 
 GkMa::~GkMa() { mono_jit_cleanup(domain_); }
@@ -123,40 +130,165 @@ void GkMa::setSolver(const std::string& file, bool binary) {
 }
 
 void GkMa::setSolver(const Task& task) {
-  void* args[3];
-  args[0] = vectorOfVectorToMonoArray(task.m);
-  args[1] = vectorOfVectorToMonoArray(task.clusters);
-  bool is_symmetric = task.mIsSymmetric();
-  args[2] = &is_symmetric;
+  MonoImage* image = mono_class_get_image(solver_class_);
+  if (!image) {
+    throw std::runtime_error("Failed to obtain the GkMa assembly image.");
+  }
 
-  // Find constructor method.
-  void* iter = NULL;
-  MonoMethod* ctor = NULL;
-  while ((ctor = mono_class_get_methods(solver_class_, &iter))) {
-    if (strcmp(mono_method_get_name(ctor), ".ctor") == 0) {
-      // Check if the ctor takes two arguments.
-      MonoMethodSignature* sig = mono_method_signature(ctor);
-      if (mono_signature_get_param_count(sig) == 3) {
-        break;
-      }
+  // The managed API is:
+  //   GkMa.Loader.Task(int[][], int[][], Point[], bool)
+  //   GkMa.OurSolver(Task)
+  MonoClass* task_class =
+      mono_class_from_name(image, "GkMa.Loader", "Task");
+  if (!task_class) {
+    throw std::runtime_error(
+        "Cannot find managed class GkMa.Loader.Task.");
+  }
+
+  // Select the Task constructor whose first parameter is int[][].
+  // Task also has an int[,] overload, so argument count alone is insufficient.
+  MonoMethod* task_ctor = nullptr;
+  void* task_iter = nullptr;
+
+  while (MonoMethod* method =
+             mono_class_get_methods(task_class, &task_iter)) {
+    if (strcmp(mono_method_get_name(method), ".ctor") != 0) {
+      continue;
+    }
+
+    MonoMethodSignature* signature = mono_method_signature(method);
+    if (!signature ||
+        mono_signature_get_param_count(signature) != 4) {
+      continue;
+    }
+
+    void* parameter_iter = nullptr;
+    MonoType* first_parameter =
+        mono_signature_get_params(signature, &parameter_iter);
+
+    if (first_parameter &&
+        mono_type_get_type(first_parameter) == MONO_TYPE_SZARRAY) {
+      task_ctor = method;
+      break;
     }
   }
 
-  mono_runtime_invoke(ctor, solver_, args, NULL);
+  if (!task_ctor) {
+    throw std::runtime_error(
+        "Cannot find GkMa.Loader.Task(int[][], int[][], "
+        "Point[], bool).");
+  }
+
+  MonoArray* matrix = vectorOfVectorToMonoArray(task.m);
+  MonoArray* clusters = vectorOfVectorToMonoArray(task.clusters);
+
+  MonoObject* managed_task = mono_object_new(domain_, task_class);
+  if (!managed_task) {
+    throw std::runtime_error(
+        "Failed to allocate GkMa.Loader.Task.");
+  }
+
+  mono_bool is_symmetric = task.mIsSymmetric() ? 1 : 0;
+
+  void* task_args[4];
+  task_args[0] = matrix;
+  task_args[1] = clusters;
+
+  // GkMa's optimisation uses the cost matrix and cluster membership.
+  // Geometric Point values are not required for this solver interface.
+  task_args[2] = nullptr;
+  task_args[3] = &is_symmetric;
+
+  MonoObject* exception = nullptr;
+  mono_runtime_invoke(
+      task_ctor, managed_task, task_args, &exception);
+
+  if (exception) {
+    mono_print_unhandled_exception(exception);
+    throw std::runtime_error(
+        "Managed GkMa.Loader.Task constructor failed.");
+  }
+
+  // Find OurSolver(Task).
+  MonoMethod* solver_ctor = nullptr;
+  void* solver_iter = nullptr;
+
+  while (MonoMethod* method =
+             mono_class_get_methods(solver_class_, &solver_iter)) {
+    if (strcmp(mono_method_get_name(method), ".ctor") != 0) {
+      continue;
+    }
+
+    MonoMethodSignature* signature = mono_method_signature(method);
+    if (signature &&
+        mono_signature_get_param_count(signature) == 1) {
+      solver_ctor = method;
+      break;
+    }
+  }
+
+  if (!solver_ctor) {
+    throw std::runtime_error(
+        "Cannot find GkMa.OurSolver(GkMa.Loader.Task).");
+  }
+
+  // Allocate a fresh solver for each task.
+  solver_ = mono_object_new(domain_, solver_class_);
+  if (!solver_) {
+    throw std::runtime_error(
+        "Failed to allocate GkMa.OurSolver.");
+  }
+
+  void* solver_args[1];
+  solver_args[0] = managed_task;
+
+  exception = nullptr;
+  mono_runtime_invoke(
+      solver_ctor, solver_, solver_args, &exception);
+
+  if (exception) {
+    mono_print_unhandled_exception(exception);
+    throw std::runtime_error(
+        "Managed GkMa.OurSolver constructor failed.");
+  }
 }
 
 MonoArray* GkMa::vectorOfVectorToMonoArray(
     const std::vector<std::vector<int>>& in) const {
+  // The element type of int[][] is int[], not System.Array.
+  MonoClass* int_array_class =
+      mono_array_class_get(mono_get_int32_class(), 1);
+
+  if (!int_array_class) {
+    throw std::runtime_error(
+        "Failed to obtain the managed int[] class.");
+  }
+
   MonoArray* result =
-      mono_array_new(domain_, mono_get_array_class(), in.size());
+      mono_array_new(domain_, int_array_class, in.size());
+
+  if (!result) {
+    throw std::runtime_error(
+        "Failed to allocate managed int[][] array.");
+  }
+
   for (size_t i = 0; i < in.size(); ++i) {
     MonoArray* row =
-        mono_array_new(domain_, mono_get_int32_class(), in[i].size());
+        mono_array_new(
+            domain_, mono_get_int32_class(), in[i].size());
+
+    if (!row) {
+      throw std::runtime_error(
+          "Failed to allocate a managed int[] row.");
+    }
+
     for (size_t j = 0; j < in[i].size(); ++j) {
       mono_array_set(row, int, j, in[i][j]);
     }
-    mono_array_set(result, MonoArray*, i, row);
+
+    mono_array_setref(result, i, row);
   }
+
   return result;
 }
 

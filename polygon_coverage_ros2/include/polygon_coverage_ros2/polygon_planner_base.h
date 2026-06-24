@@ -124,6 +124,7 @@ class PolygonPlannerBase {
   void printMarkerArray(const visualization_msgs::msg::MarkerArray& array);
   // Publishers and Services
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr marker_pub_;
+  rclcpp::TimerBase::SharedPtr marker_timer_;
   rclcpp::Publisher<geometry_msgs::msg::PoseArray>::SharedPtr waypoint_list_pub_;
   rclcpp::Subscription<geometry_msgs::msg::PointStamped>::SharedPtr clicked_point_sub_;
   rclcpp::Subscription<polygon_coverage_msgs::msg::PolygonWithHolesStamped>::SharedPtr polygon_sub_;

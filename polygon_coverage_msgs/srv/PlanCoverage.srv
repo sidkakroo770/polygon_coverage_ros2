@@ -1,0 +1,14 @@
+# One complete stateless coverage-planning request.
+
+polygon_coverage_msgs/PolygonWithHolesStamped polygon
+geometry_msgs/PoseStamped start_pose
+geometry_msgs/PoseStamped goal_pose
+
+# Line-sensor coverage parameters.
+float64 lateral_footprint
+float64 lateral_overlap
+
+---
+bool success
+string message
+geometry_msgs/PoseArray waypoints

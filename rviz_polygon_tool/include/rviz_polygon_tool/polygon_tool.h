@@ -20,21 +20,21 @@
 #ifndef RVIZ_POLYGON_TOOL_POLYGON_TOOL_H_
 #define RVIZ_POLYGON_TOOL_POLYGON_TOOL_H_
 
-#include <OGRE/OgreEntity.h>
-#include <OGRE/OgreSceneManager.h>
-#include <OGRE/OgreSceneNode.h>
+#include <OgreEntity.h>
+#include <OgreSceneManager.h>
+#include <OgreSceneNode.h>
 
-#include <OGRE/OgreRay.h>
-#include <OGRE/OgrePlane.h>
-#include <OGRE/OgreCamera.h>
-#include <OGRE/OgreViewport.h>
+#include <OgreRay.h>
+#include <OgrePlane.h>
+#include <OgreCamera.h>
+#include <OgreViewport.h>
 #include <rviz_common/render_panel.hpp>
 #include <rviz_rendering/render_window.hpp>
 
 #include <polygon_coverage_geometry/cgal_definitions.h>
 
-#include <OGRE/OgreColourValue.h>
-#include <OGRE/OgreVector3.h>
+#include <OgreColourValue.h>
+#include <OgreVector3.h>
 // #include <ros/console.h>
 // #include <ros/ros.h>
 #include <rclcpp/rclcpp.hpp>

@@ -1,145 +1,257 @@
-/*
- * polygon_coverage_planning implements algorithms for coverage planning in
- * general polygons with holes. Copyright (C) 2019, Rik Bähnemann, Autonomous
- * Systems Lab, ETH Zürich
- *
- * This program is free software: you can redistribute it and/or modify it under
- * the terms of the GNU General Public License as published by the Free Software
- * Foundation, either version 3 of the License, or (at your option) any later
- * version.
- *
- * This program is distributed in the hope that it will be useful, but WITHOUT
- * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
- * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
- * details.
- *
- * You should have received a copy of the GNU General Public License along with
- * this program.  If not, see <http://www.gnu.org/licenses/>.
- */
+#include <cmath>
+#include <exception>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
 
-#include "rclcpp/rclcpp.hpp"
+#include <rclcpp/rclcpp.hpp>
 
+#include <polygon_coverage_msgs/srv/plan_coverage.hpp>
+
+#include <polygon_coverage_planners/cost_functions/path_cost_functions.h>
+#include <polygon_coverage_planners/graphs/sweep_plan_graph.h>
 #include <polygon_coverage_planners/planners/polygon_stripmap_planner.h>
-#include "polygon_coverage_ros2/coverage_planner.h"
+#include <polygon_coverage_planners/sensor_models/line.h>
 
-// Standard C++ entry point
+#include "polygon_coverage_ros2/ros_interface.h"
+
+namespace {
+
+using polygon_coverage_msgs::srv::PlanCoverage;
+using polygon_coverage_planning::DecompositionType;
+using polygon_coverage_planning::Line;
+using polygon_coverage_planning::PolygonStripmapPlanner;
+using polygon_coverage_planning::computeEuclideanPathCost;
+using polygon_coverage_planning::polygonFromMsg;
+using polygon_coverage_planning::poseArrayMsgFromPath;
+using polygon_coverage_planning::sweep_plan_graph::SweepPlanGraph;
+
+bool finitePosePosition(const geometry_msgs::msg::PoseStamped& pose) {
+  return std::isfinite(pose.pose.position.x) &&
+         std::isfinite(pose.pose.position.y) &&
+         std::isfinite(pose.pose.position.z);
+}
+
+bool finitePolygonPoint(const geometry_msgs::msg::Point32& point) {
+  return std::isfinite(point.x) &&
+         std::isfinite(point.y) &&
+         std::isfinite(point.z);
+}
+
+bool validatePolygonMessage(
+    const polygon_coverage_msgs::msg::PolygonWithHolesStamped& polygon,
+    std::string* error) {
+  if (polygon.header.frame_id.empty()) {
+    *error = "polygon.header.frame_id must not be empty";
+    return false;
+  }
+
+  if (polygon.polygon.hull.points.size() < 3U) {
+    *error = "polygon hull must contain at least three points";
+    return false;
+  }
+
+  for (const auto& point : polygon.polygon.hull.points) {
+    if (!finitePolygonPoint(point)) {
+      *error = "polygon hull contains a non-finite coordinate";
+      return false;
+    }
+  }
+
+  for (size_t i = 0; i < polygon.polygon.holes.size(); ++i) {
+    const auto& hole = polygon.polygon.holes[i];
+
+    if (hole.points.size() < 3U) {
+      *error =
+          "polygon hole " + std::to_string(i) +
+          " must contain at least three points";
+      return false;
+    }
+
+    for (const auto& point : hole.points) {
+      if (!finitePolygonPoint(point)) {
+        *error =
+            "polygon hole " + std::to_string(i) +
+            " contains a non-finite coordinate";
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
   rclcpp::init(argc, argv);
-// Create a ROS 2 node
-  auto node = std::make_shared<rclcpp::Node>("coverage_planner"); 
-  RCLCPP_INFO(rclcpp::get_logger("coverage_planner111"), "coverage_planner节点已经启动.");
-  // try
-  // {
-  //   YAML::Node config = YAML::LoadFile("install/polygon_coverage_ros2/share/polygon_coverage_ros2/cfg/coverage_planner.yaml");
-  //   YAML::Node coverage_planner_params = config["coverage_planner"]["ros__parameters"];
 
-  //   int decomposition_type = coverage_planner_params["decomposition_type"].as<int>();
-  //   int cost_function_type = coverage_planner_params["cost_function_type"].as<int>();
-  //   double v_max = coverage_planner_params["v_max"].as<double>();
-  //   double a_max = coverage_planner_params["a_max"].as<double>();
-  //   double wall_distance = coverage_planner_params["wall_distance"].as<double>();
-  //   bool offset_polygons = coverage_planner_params["offset_polygons"].as<bool>();
-  //   bool sweep_single_direction = coverage_planner_params["sweep_single_direction"].as<bool>();
+  auto node = std::make_shared<rclcpp::Node>("coverage_planner");
 
-  //   int sensor_model_type = coverage_planner_params["sensor_model_type"].as<int>();
-  //   double lateral_overlap = coverage_planner_params["lateral_overlap"].as<double>();
-  //   double lateral_footprint = coverage_planner_params["lateral_footprint"].as<double>();
-  //   double lateral_fov = coverage_planner_params["lateral_fov"].as<double>();
+  auto service = node->create_service<PlanCoverage>(
+      "plan_coverage",
+      [node](
+          const std::shared_ptr<PlanCoverage::Request> request,
+          std::shared_ptr<PlanCoverage::Response> response) {
+        response->success = false;
+        response->message.clear();
+        response->waypoints.poses.clear();
 
-  //   bool latch_topics = coverage_planner_params["latch_topics"].as<bool>();
-  //   bool publish_plan_on_planning_complete = coverage_planner_params["publish_plan_on_planning_complete"].as<bool>();
-  //   bool publish_visualization_on_planning_complete = coverage_planner_params["publish_visualization_on_planning_complete"].as<bool>();
-  //   bool set_start_goal_from_rviz = coverage_planner_params["set_start_goal_from_rviz"].as<bool>();
-  //   bool set_polygon_from_rviz = coverage_planner_params["set_polygon_from_rviz"].as<bool>();
+        try {
+          std::string validation_error;
+          if (!validatePolygonMessage(
+                  request->polygon, &validation_error)) {
+            response->message = validation_error;
+            return;
+          }
 
-  //   // 使用获取的参数
-  //   RCLCPP_INFO(node->get_logger(), "decomposition_type: %d", decomposition_type);
-  //   RCLCPP_INFO(node->get_logger(), "cost_function_type: %d", cost_function_type);
-  //   RCLCPP_INFO(node->get_logger(), "v_max: %f", v_max);
-  //   RCLCPP_INFO(node->get_logger(), "a_max: %f", a_max);
-  //   RCLCPP_INFO(node->get_logger(), "wall_distance: %f", wall_distance);
-  //   RCLCPP_INFO(node->get_logger(), "offset_polygons: %s", offset_polygons ? "true" : "false");
-  //   RCLCPP_INFO(node->get_logger(), "sweep_single_direction: %s", sweep_single_direction ? "true" : "false");
+          if (!finitePosePosition(request->start_pose) ||
+              !finitePosePosition(request->goal_pose)) {
+            response->message =
+                "start_pose and goal_pose must contain finite coordinates";
+            return;
+          }
 
-  //   RCLCPP_INFO(node->get_logger(), "sensor_model_type: %d", sensor_model_type);
-  //   RCLCPP_INFO(node->get_logger(), "lateral_overlap: %f", lateral_overlap);
-  //   RCLCPP_INFO(node->get_logger(), "lateral_footprint: %f", lateral_footprint);
-  //   RCLCPP_INFO(node->get_logger(), "lateral_fov: %f", lateral_fov);
+          if (!std::isfinite(request->lateral_footprint) ||
+              request->lateral_footprint <= 0.0) {
+            response->message =
+                "lateral_footprint must be finite and greater than zero";
+            return;
+          }
 
-  //   RCLCPP_INFO(node->get_logger(), "latch_topics: %s", latch_topics ? "true" : "false");
-  //   RCLCPP_INFO(node->get_logger(), "publish_plan_on_planning_complete: %s", publish_plan_on_planning_complete ? "true" : "false");
-  //   RCLCPP_INFO(node->get_logger(), "publish_visualization_on_planning_complete: %s", publish_visualization_on_planning_complete ? "true" : "false");
-  //   RCLCPP_INFO(node->get_logger(), "set_start_goal_from_rviz: %s", set_start_goal_from_rviz ? "true" : "false");
-  //   RCLCPP_INFO(node->get_logger(), "set_polygon_from_rviz: %s", set_polygon_from_rviz ? "true" : "false");
-  // }
-  // catch (const YAML::Exception &e)
-  // {
-  //   RCLCPP_ERROR(node->get_logger(), "YAML Error: %s", e.what());
-  // }
+          if (!std::isfinite(request->lateral_overlap) ||
+              request->lateral_overlap < 0.0 ||
+              request->lateral_overlap >= 1.0) {
+            response->message =
+                "lateral_overlap must be in the range [0, 1)";
+            return;
+          }
 
-  // try
-  // {
-  //   // 读取YAML文件
-  //   YAML::Node config = YAML::LoadFile("install/polygon_coverage_ros2/share/polygon_coverage_ros2/cfg/polygons/example_polygon_epfl_simple.yaml");
+          const std::string& polygon_frame =
+              request->polygon.header.frame_id;
 
-  //   // 获取coverage_planner参数节点
-  //   YAML::Node coverage_planner_params = config["coverage_planner"]["ros__parameters"];
+          if ((!request->start_pose.header.frame_id.empty() &&
+               request->start_pose.header.frame_id != polygon_frame) ||
+              (!request->goal_pose.header.frame_id.empty() &&
+               request->goal_pose.header.frame_id != polygon_frame)) {
+            response->message =
+                "polygon, start_pose and goal_pose must use the same frame";
+            return;
+          }
 
-  //   // 获取polygon参数节点
-  //   YAML::Node polygon_params = coverage_planner_params["polygon"];
+          PolygonWithHoles polygon;
+          double altitude = 0.0;
+          std::string frame_id;
 
-  //   // 获取polygon参数的header
-  //   YAML::Node header_params = polygon_params["header"];
-  //   int seq = header_params["seq"].as<int>();
-  //   int secs = header_params["stamp"]["secs"].as<int>();
-  //   int nsecs = header_params["stamp"]["nsecs"].as<int>();
-  //   std::string frame_id = header_params["frame_id"].as<std::string>();
+          if (!polygonFromMsg(
+                  request->polygon,
+                  &polygon,
+                  &altitude,
+                  &frame_id)) {
+            response->message =
+                "failed to convert or validate polygon geometry";
+            return;
+          }
 
-  //   RCLCPP_INFO(node->get_logger(), "seq: %d", seq);
-  //   RCLCPP_INFO(node->get_logger(), "secs: %d", secs);
-  //   RCLCPP_INFO(node->get_logger(), "nsecs: %d", nsecs);
-  //   RCLCPP_INFO(node->get_logger(), "frame_id: %s", frame_id.c_str());
+          SweepPlanGraph::Settings settings;
+          settings.polygon = polygon;
+          settings.cost_function = std::bind(
+              &computeEuclideanPathCost,
+              std::placeholders::_1);
 
-  //   // 获取holes参数节点
-  //   YAML::Node holes_params = polygon_params["holes"];
-  //   for (const YAML::Node &hole : holes_params)
-  //   {
-  //     // 获取points参数节点
-  //     YAML::Node points_params = hole["points"];
-  //     for (const YAML::Node &point : points_params)
-  //     {
-  //       double x = point["x"].as<double>();
-  //       double y = point["y"].as<double>();
-  //       double z = point["z"].as<double>();
-  //       RCLCPP_INFO(node->get_logger(), "Hole Point (x, y, z): (%f, %f, %f)", x, y, z);
-  //     }
-  //   }
+          settings.sensor_model = std::make_shared<Line>(
+              request->lateral_footprint,
+              request->lateral_overlap);
 
-  //   // 获取hull参数节点
-  //   YAML::Node hull_params = polygon_params["hull"]["points"];
-  //   for (const YAML::Node &point : hull_params)
-  //   {
-  //     double x = point["x"].as<double>();
-  //     double y = point["y"].as<double>();
-  //     double z = point["z"].as<double>();
-  //     RCLCPP_INFO(node->get_logger(), "Hull Point (x, y, z): (%f, %f, %f)", x, y, z);
-  //   }
-  // }
-  // catch (const YAML::Exception &e)
-  // {
-  //   RCLCPP_ERROR(node->get_logger(), "YAML Error: %s", e.what());
-  // }
-  // Creating the coverage planner with ros interface
-  // polygon_coverage_planning::CoveragePlanner<
-  //     polygon_coverage_planning::PolygonStripmapPlanner>
-  //     planner(nh, nh_private);
-  // Create the coverage planner with ROS 2 interface
-  auto planner = std::make_shared<polygon_coverage_planning::CoveragePlanner<polygon_coverage_planning::PolygonStripmapPlanner>>(node);
-    // auto planner = std::make_shared<polygon_coverage_planning::CoveragePlanner>(node);
-  // Spin (and process service calls)
+          settings.decomposition_type = DecompositionType::kBCD;
+
+          // Exclusions are already clearance-buffered by the mission adapter.
+          settings.wall_distance = 0.0;
+          settings.offset_polygons = false;
+          settings.sweep_single_direction = false;
+
+          PolygonStripmapPlanner planner(settings);
+
+          if (!planner.setup() || !planner.isInitialized()) {
+            response->message =
+                "coverage planner setup failed";
+            return;
+          }
+
+          const Point_2 start(
+              request->start_pose.pose.position.x,
+              request->start_pose.pose.position.y);
+
+          const Point_2 goal(
+              request->goal_pose.pose.position.x,
+              request->goal_pose.pose.position.y);
+
+          std::vector<Point_2> waypoints;
+
+          if (!planner.solve(start, goal, &waypoints)) {
+            response->message =
+                "coverage planner failed to find a route";
+            return;
+          }
+
+          if (waypoints.empty()) {
+            response->message =
+                "coverage planner returned an empty route";
+            return;
+          }
+
+          poseArrayMsgFromPath(
+              waypoints,
+              altitude,
+              frame_id,
+              &response->waypoints);
+
+          response->waypoints.header.stamp = node->now();
+
+          for (auto& pose : response->waypoints.poses) {
+            pose.orientation.x = 0.0;
+            pose.orientation.y = 0.0;
+            pose.orientation.z = 0.0;
+            pose.orientation.w = 1.0;
+          }
+
+          response->success = true;
+          response->message =
+              "planned " + std::to_string(waypoints.size()) +
+              " waypoints";
+
+          RCLCPP_INFO(
+              node->get_logger(),
+              "PlanCoverage succeeded with %zu waypoints.",
+              waypoints.size());
+        } catch (const std::exception& exception) {
+          response->success = false;
+          response->message =
+              std::string("planning exception: ") + exception.what();
+
+          RCLCPP_ERROR(
+              node->get_logger(),
+              "%s",
+              response->message.c_str());
+        } catch (...) {
+          response->success = false;
+          response->message = "unknown planning exception";
+
+          RCLCPP_ERROR(
+              node->get_logger(),
+              "%s",
+              response->message.c_str());
+        }
+      });
+
+  RCLCPP_INFO(
+      node->get_logger(),
+      "PlanCoverage service ready at /plan_coverage");
+
   rclcpp::spin(node);
-  // Shutdown ROS 2 gracefully
+
+  service.reset();
   rclcpp::shutdown();
-  // Exit tranquilly
   return 0;
 }

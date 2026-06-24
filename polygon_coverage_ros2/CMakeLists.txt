@@ -122,7 +122,19 @@ target_include_directories(${PROJECT_NAME}
 add_executable(coverage_planner
   src/coverage_planner_node.cc
 )
-target_link_libraries(coverage_planner ${PROJECT_NAME})
+target_link_libraries(coverage_planner
+  ${PROJECT_NAME}
+  mpfr
+  gmp
+)
+
+ament_target_dependencies(coverage_planner
+  rclcpp
+  geometry_msgs
+  polygon_coverage_msgs
+  polygon_coverage_geometry
+  polygon_coverage_planners
+)
 
 # add_executable(coverage_planner_exact
 #   src/coverage_planner_exact_node.cc
@@ -189,5 +201,21 @@ if(BUILD_TESTING)
   set(ament_cmake_cpplint_FOUND TRUE)
   ament_lint_auto_find_test_dependencies()
 endif()
+
+
+# Interactive RViz coverage application.
+install(
+  PROGRAMS
+    scripts/interactive_coverage_client.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME interactive_coverage_client
+)
+
+install(
+  DIRECTORY
+    launch
+    rviz
+  DESTINATION share/${PROJECT_NAME}
+)
 
 ament_package()

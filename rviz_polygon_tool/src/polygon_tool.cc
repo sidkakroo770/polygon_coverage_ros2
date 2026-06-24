@@ -18,8 +18,17 @@
  */
 
 #include "rviz_polygon_tool/polygon_tool.h"
+#include <OgreCamera.h>
+#include <OgrePlane.h>
+#include <OgreRay.h>
+
+#include <rviz_common/render_panel.hpp>
+#include <rviz_common/view_controller.hpp>
+
+#include <rviz_common/display_context.hpp>
 
 #include <CGAL/number_utils.h>
+#include <stdexcept>
 #include <polygon_coverage_geometry/boolean.h>
 // #include <polygon_coverage_msgs/msg/polygon_with_holes_stamped.hpp>
 #include <polygon_coverage_msgs/conversion.h>
@@ -74,6 +83,49 @@ PolygonTool::PolygonTool()
 
 PolygonTool::~PolygonTool() {}
 
+
+bool PolygonTool::getPointOnPlaneFromWindowXY(
+    rviz_common::RenderPanel* panel,
+    Ogre::Plane& plane,
+    int x,
+    int y,
+    Ogre::Vector3& intersection) {
+  if (panel == nullptr ||
+      panel->getViewController() == nullptr ||
+      panel->width() <= 0 ||
+      panel->height() <= 0) {
+    return false;
+  }
+
+  Ogre::Camera* camera =
+      panel->getViewController()->getCamera();
+
+  if (camera == nullptr) {
+    return false;
+  }
+
+  const Ogre::Real viewport_x =
+      static_cast<Ogre::Real>(x) /
+      static_cast<Ogre::Real>(panel->width());
+
+  const Ogre::Real viewport_y =
+      static_cast<Ogre::Real>(y) /
+      static_cast<Ogre::Real>(panel->height());
+
+  const Ogre::Ray mouse_ray =
+      camera->getCameraToViewportRay(viewport_x, viewport_y);
+
+  const auto hit = mouse_ray.intersects(plane);
+
+  if (!hit.first) {
+    return false;
+  }
+
+  intersection = mouse_ray.getPoint(hit.second);
+  return true;
+}
+
+
 void PolygonTool::onInitialize() {
   // OGRE nodes.
   moving_vertex_node_ =
@@ -85,11 +137,17 @@ void PolygonTool::onInitialize() {
   polygon_node_ = scene_manager_->getRootSceneNode()->createChildSceneNode();
   polygon_node_->setVisible(true);
 
-  // ROS.
-  // polygon_pub_ = nh_.advertise<polygon_coverage_msgs::PolygonWithHolesStamped>(
-  //     "polygon", 1, true);
-  polygon_pub_ = nh_->create_publisher<polygon_coverage_msgs::msg::PolygonWithHolesStamped>("polygon", 1);
+  // Use RViz's existing ROS node. nh_ is null before this assignment.
+  auto ros_node_abstraction = context_->getRosNodeAbstraction().lock();
+  if (!ros_node_abstraction) {
+    throw std::runtime_error("Failed to obtain the RViz ROS node.");
+  }
 
+  nh_ = ros_node_abstraction->get_raw_node();
+  polygon_pub_ =
+      nh_->create_publisher<
+          polygon_coverage_msgs::msg::PolygonWithHolesStamped>(
+          "/polygon", rclcpp::QoS(1).reliable().transient_local());
 }
 
 void PolygonTool::activate() {
@@ -152,7 +210,12 @@ int PolygonTool::processMouseEvent(rviz_common::ViewportMouseEvent& event) {
     return Render;
   }
   Ogre::Vector3 intersection;
-  Ogre::Plane polygon_plane(Ogre::Vector3::UNIT_Z, 0.0f);
+  Ogre::Plane polygon_plane(
+      Ogre::Vector3::UNIT_Z,
+      Ogre::Vector3(
+          0.0f,
+          0.0f,
+          static_cast<Ogre::Real>(altitude_)));
 
   if (getPointOnPlaneFromWindowXY(event.panel, polygon_plane, event.x,
                                         event.y, intersection)) {   
@@ -178,7 +241,12 @@ int PolygonTool::processMouseEvent(rviz_common::ViewportMouseEvent& event) {
 
 void PolygonTool::clickLeft(const rviz_common::ViewportMouseEvent& event) {
   Ogre::Vector3 intersection;
-  Ogre::Plane polygon_plane(Ogre::Vector3::UNIT_Z, 0.0f);
+  Ogre::Plane polygon_plane(
+      Ogre::Vector3::UNIT_Z,
+      Ogre::Vector3(
+          0.0f,
+          0.0f,
+          static_cast<Ogre::Real>(altitude_)));
   if (getPointOnPlaneFromWindowXY(event.panel, polygon_plane, event.x,
                                         event.y, intersection)) {
     createVertex(intersection);
@@ -196,7 +264,12 @@ void PolygonTool::createVertex(const Ogre::Vector3& position) {
 
 void PolygonTool::clickRight(const rviz_common::ViewportMouseEvent& event) {
   Ogre::Vector3 intersection;
-  Ogre::Plane polygon_plane(Ogre::Vector3::UNIT_Z, 0.0f);
+  Ogre::Plane polygon_plane(
+      Ogre::Vector3::UNIT_Z,
+      Ogre::Vector3(
+          0.0f,
+          0.0f,
+          static_cast<Ogre::Real>(altitude_)));
   if (getPointOnPlaneFromWindowXY(event.panel, polygon_plane, event.x,
                                         event.y, intersection)) {
     deleteVertex(intersection);
@@ -357,10 +430,14 @@ void PolygonTool::publishPolygon() {
   // Create ROS message.
   polygon_coverage_msgs::msg::PolygonWithHolesStamped msg;
   // msg.header.stamp = ros::Time::now();
-  rclcpp::Time current_time = rclcpp::Clock().now();
+  const rclcpp::Time current_time = rclcpp::Clock().now();
+  const auto total_nanoseconds = current_time.nanoseconds();
+
   builtin_interfaces::msg::Time ros2_time;
-  ros2_time.sec = current_time.seconds();
-  ros2_time.nanosec = current_time.nanoseconds();
+  ros2_time.sec = static_cast<int32_t>(
+      total_nanoseconds / 1000000000LL);
+  ros2_time.nanosec = static_cast<uint32_t>(
+      total_nanoseconds % 1000000000LL);
   msg.header.stamp = ros2_time;
   
   msg.header.frame_id = context_->getFixedFrame().toStdString();

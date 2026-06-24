@@ -103,10 +103,14 @@ void createMarkers(const std::vector<Point_2>& vertices, double altitude,
 
   points->header.frame_id = line_strip->header.frame_id = frame_id;
   
-  rclcpp::Time current_time = rclcpp::Clock().now();
+  const rclcpp::Time current_time = rclcpp::Clock().now();
+  const auto total_nanoseconds = current_time.nanoseconds();
+
   builtin_interfaces::msg::Time ros2_time;
-  ros2_time.sec = current_time.seconds();
-  ros2_time.nanosec = current_time.nanoseconds();
+  ros2_time.sec = static_cast<int32_t>(
+      total_nanoseconds / 1000000000LL);
+  ros2_time.nanosec = static_cast<uint32_t>(
+      total_nanoseconds % 1000000000LL);
 
   points->header.stamp = line_strip->header.stamp = ros2_time;
   points->ns = line_strip->ns = ns;
@@ -196,10 +200,14 @@ void createStartAndEndPointMarkers(const geometry_msgs::msg::Pose& start,
   assert(end_point);
 
   start_point->header.frame_id = end_point->header.frame_id = frame_id;
-  rclcpp::Time current_time = rclcpp::Clock().now();
+  const rclcpp::Time current_time = rclcpp::Clock().now();
+  const auto total_nanoseconds = current_time.nanoseconds();
+
   builtin_interfaces::msg::Time ros2_time;
-  ros2_time.sec = current_time.seconds();
-  ros2_time.nanosec = current_time.nanoseconds();
+  ros2_time.sec = static_cast<int32_t>(
+      total_nanoseconds / 1000000000LL);
+  ros2_time.nanosec = static_cast<uint32_t>(
+      total_nanoseconds % 1000000000LL);
   start_point->header.stamp = end_point->header.stamp = ros2_time;
   start_point->ns = ns + "_start";
   end_point->ns = ns + "_end";
@@ -253,10 +261,14 @@ void createStartAndEndTextMarkers(const geometry_msgs::msg::Pose& start,
   assert(end_text);
 
   start_text->header.frame_id = end_text->header.frame_id = frame_id;
-  rclcpp::Time current_time = rclcpp::Clock().now();
+  const rclcpp::Time current_time = rclcpp::Clock().now();
+  const auto total_nanoseconds = current_time.nanoseconds();
+
   builtin_interfaces::msg::Time ros2_time;
-  ros2_time.sec = current_time.seconds();
-  ros2_time.nanosec = current_time.nanoseconds();
+  ros2_time.sec = static_cast<int32_t>(
+      total_nanoseconds / 1000000000LL);
+  ros2_time.nanosec = static_cast<uint32_t>(
+      total_nanoseconds % 1000000000LL);
   start_text->header.stamp = end_text->header.stamp = ros2_time;
   start_text->ns = ns + "_start_text";
   start_text->ns = ns + "_end_text";
@@ -377,10 +389,14 @@ void createTriangles(const std::vector<std::vector<Point_2>>& triangles,
   markers->points.clear();
 
   markers->header.frame_id = frame_id;
-  rclcpp::Time current_time = rclcpp::Clock().now();
+  const rclcpp::Time current_time = rclcpp::Clock().now();
+  const auto total_nanoseconds = current_time.nanoseconds();
+
   builtin_interfaces::msg::Time ros2_time;
-  ros2_time.sec = current_time.seconds();
-  ros2_time.nanosec = current_time.nanoseconds();
+  ros2_time.sec = static_cast<int32_t>(
+      total_nanoseconds / 1000000000LL);
+  ros2_time.nanosec = static_cast<uint32_t>(
+      total_nanoseconds % 1000000000LL);
   markers->header.stamp = ros2_time;
   markers->ns = ns;
   markers->action = visualization_msgs::msg::Marker::ADD;

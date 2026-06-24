@@ -11,6 +11,7 @@ find_package(ament_cmake_auto REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rviz_common REQUIRED)
 find_package(rviz_rendering REQUIRED)
+find_package(rviz_ogre_vendor REQUIRED)
 find_package(tf2_msgs REQUIRED)
 # find_package(class_loader REQUIRED)
 find_package(polygon_coverage_msgs REQUIRED)
@@ -19,6 +20,7 @@ find_package(geometry_msgs REQUIRED)
 # find_package(sensor_msgs REQUIRED)
 find_package(builtin_interfaces REQUIRED)
 find_package(pluginlib REQUIRED)
+
 ament_auto_find_build_dependencies()
 
 ######
@@ -38,8 +40,9 @@ set(CMAKE_AUTOMOC ON)
 # endif()
 
 set (THIS_PACKAGE_INCLUDE_DEPENDS
-  rclcpp   
-  rviz_common 
+  rclcpp
+  rviz_common
+  rviz_rendering
   pluginlib
   Qt5
 )
@@ -60,6 +63,11 @@ ${QT_LIBRARIES}
 # ${class_loader_LIBRARIES}
 ${pluginlib_LIBRARIES}
 ${polygon_coverage_msgs_LIBRARIES}
+${polygon_coverage_geometry_LIBRARIES}
+${rviz_rendering_LIBRARIES}
+mpfr
+gmp
+rviz_ogre_vendor::OgreMain
 )
 target_include_directories(${PROJECT_NAME}
   PUBLIC
@@ -77,7 +85,6 @@ target_include_directories(${PROJECT_NAME}
   ${pluginlib_INCLUDE_DIRS}
   /opt/ros/humble/include/class_loader/
   /opt/ros/humble/include/pluginlib/
-  /usr/include/OGRE/
 )
 ament_target_dependencies(${PROJECT_NAME} ${THIS_PACKAGE_INCLUDE_DEPENDS})
 

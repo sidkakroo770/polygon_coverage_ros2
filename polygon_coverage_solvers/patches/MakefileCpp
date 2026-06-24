@@ -1,15 +1,30 @@
-BUILD_PATH = ""
-OUT = $(BUILD_PATH)/libnative_helper.so
-SRC = "../gk_ma/NativeHelper"
+.RECIPEPREFIX := >
 
-.PHONY:
+BUILD_PATH ?= .
+OUT := $(BUILD_PATH)/libnative_helper.so
+SRC := ../gk_ma/NativeHelper
+
+SOURCES := \
+  $(SRC)/ClusterOptimisation.cpp \
+  $(SRC)/ImprovementManager.cpp \
+  $(SRC)/Insert.cpp \
+  $(SRC)/KOpt.cpp \
+  $(SRC)/NativeHelper.cpp \
+  $(SRC)/Swap.cpp
+
+.PHONY: build clean
 
 build: $(OUT)
 
-$(OUT): $(OBJ)
-	@g++ -c -fPIC $(SRC)/ClusterOptimisation.cpp $(SRC)/ImprovementManager.cpp $(SRC)/Insert.cpp $(SRC)/KOpt.cpp $(SRC)/NativeHelper.cpp $(SRC)/Swap.cpp
-	@g++ ClusterOptimisation.o ImprovementManager.o Insert.o KOpt.o NativeHelper.o Swap.o -shared -o $(OUT)
+$(OUT): $(SOURCES) linux_compat.h
+> @mkdir -p "$(BUILD_PATH)"
+> @$(CXX) \
+    -std=c++14 \
+    -fPIC \
+    -include linux_compat.h \
+    $(SOURCES) \
+    -shared \
+    -o "$(OUT)"
 
 clean:
-	@rm -f *.o
-	@rm -f $(OUT)
+> @rm -f "$(OUT)"

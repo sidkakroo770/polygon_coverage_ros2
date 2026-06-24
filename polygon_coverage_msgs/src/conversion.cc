@@ -32,28 +32,45 @@ bool convertPolygonWithHolesToMsg(
     return false;
   }
 
-  convertPolygonToMsg(pwh.outer_boundary(), altitude, &msg->hull);
+  msg->holes.clear();
+
+  if (!convertPolygonToMsg(
+          pwh.outer_boundary(), altitude, &msg->hull)) {
+    return false;
+  }
+
   for (auto h = pwh.holes_begin(); h != pwh.holes_end(); ++h) {
     geometry_msgs::msg::Polygon hole;
-    convertPolygonToMsg(*h, altitude, &hole);
+
+    if (!convertPolygonToMsg(*h, altitude, &hole)) {
+      return false;
+    }
+
     msg->holes.push_back(hole);
   }
+
+  return true;
 }
 
-bool convertPolygonToMsg(const Polygon_2& p, const double altitude,
-                         geometry_msgs::msg::Polygon* msg) {
+bool convertPolygonToMsg(
+    const Polygon_2& p, const double altitude,
+    geometry_msgs::msg::Polygon* msg) {
   if (!msg) {
     return false;
   }
+
   msg->points.clear();
+  msg->points.reserve(p.size());
 
   for (auto v = p.vertices_begin(); v != p.vertices_end(); ++v) {
-    geometry_msgs::msg::Point32 pt;
-    pt.x = CGAL::to_double(v->x());
-    pt.y = CGAL::to_double(v->y());
-    pt.z = altitude;
-    msg->points.push_back(pt);
+    geometry_msgs::msg::Point32 point;
+    point.x = CGAL::to_double(v->x());
+    point.y = CGAL::to_double(v->y());
+    point.z = altitude;
+    msg->points.push_back(point);
   }
+
+  return true;
 }
 
 }  // namespace polygon_coverage_planning

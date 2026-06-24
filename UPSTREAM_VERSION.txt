@@ -1,0 +1,9 @@
+Upstream project:
+https://github.com/ethz-asl/polygon_coverage_planning
+
+Local port base commit:
+c01a87484b20c08278112b94de0328e1fb613aed
+
+Target platform:
+Ubuntu 22.04
+ROS 2 Humble

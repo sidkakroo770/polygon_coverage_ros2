@@ -1,0 +1,17 @@
+build/
+install/
+log/
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+*.before_*
+*.save
+*.swp
+*.swo
+*~
+
+.vscode/
+.idea/
+.DS_Store
